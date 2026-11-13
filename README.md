@@ -412,10 +412,11 @@ in the [OpenAPI spec](./docs/openapi/auto-ontology-api.json).
 
 ### Sources
 
-Auto Ontology connects to 11 engines:
+Auto Ontology connects to 12 engines:
 
 - PostgreSQL
 - MySQL
+- Oracle
 - Databricks
 - Snowflake
 - ClickHouse
