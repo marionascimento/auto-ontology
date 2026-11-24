@@ -136,11 +136,13 @@ class OracleDatabase(SQLDatabase):
     ) -> None:
         self._connect_kwargs = _parse_connection_string(connection_string)
         self._database_name = str(self._connect_kwargs["service_name"])
-        # Compared upper-cased: Oracle folds unquoted identifiers to upper case,
-        # so a user typing "hr" must still match the schema named "HR".
+        # Kept as given. Oracle schema names are case-sensitive ("hr" and HR
+        # can both exist), so they are matched to real owners on first use;
+        # see ``_allowlisted_owners``.
         self._schema_names: list[str] = sorted(
-            {s.strip().upper() for s in (schemas or []) if s and s.strip()}
+            {s.strip() for s in (schemas or []) if s and s.strip()}
         )
+        self._owners: list[str] | None = None
         if self._schema_names:
             logger.info(
                 "Oracle ingestion restricted to schemas: %s", self._schema_names
@@ -224,12 +226,41 @@ class OracleDatabase(SQLDatabase):
     # Schema introspection
     # ------------------------------------------------------------------
 
+    def _allowlisted_owners(self) -> list[str]:
+        """The exact ``OWNER`` values the schema allowlist stands for.
+
+        A name that exists as written is used as written, which is what the
+        connection UI sends (it lists ``get_schemas``). Any other name is
+        folded to upper case, the way Oracle reads an unquoted identifier, so
+        a typed ``hr`` selects ``HR``. Selecting ``HR`` never also selects a
+        quoted schema ``"hr"``.
+        """
+        if self._owners is None:
+            candidates = sorted(
+                {form for name in self._schema_names for form in (name, name.upper())}
+            )
+            binds = ", ".join(
+                f":{position}" for position in range(1, len(candidates) + 1)
+            )
+            frame = self.execute(
+                f"SELECT USERNAME FROM ALL_USERS WHERE USERNAME IN ({binds})",
+                candidates,
+            )
+            existing = set() if frame.empty else {str(n) for n in frame.iloc[:, 0]}
+            self._owners = sorted(
+                {
+                    name if name in existing else name.upper()
+                    for name in self._schema_names
+                }
+            )
+        return self._owners
+
     def _owner_condition(self, column: str = "OWNER") -> str:
         """The ``WHERE`` condition selecting which schemas to introspect."""
         if not self._schema_names:
             return f"{column} = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')"
-        names = ", ".join(_quoted_literal(name) for name in self._schema_names)
-        return f"UPPER({column}) IN ({names})"
+        names = ", ".join(_quoted_literal(name) for name in self._allowlisted_owners())
+        return f"{column} IN ({names})"
 
     def get_schemas(self) -> list[str]:
         """List the schemas the connecting user could ingest.

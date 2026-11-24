@@ -183,11 +183,46 @@ def test_registry_passes_the_schema_allowlist(driver: SimpleNamespace) -> None:
     database = create_connector(_CONNECTION_STRING, schemas=["hr", " Sales "])
 
     assert isinstance(database, OracleDatabase)
+    driver.results.append((["USERNAME"], [("HR",), ("SALES",)]))
     database.get_tables()
 
+    lookup, binds = driver.connections[-2].executed[0]
+    assert "FROM ALL_USERS WHERE USERNAME IN (:1, :2, :3, :4)" in lookup
+    assert binds == ["HR", "SALES", "Sales", "hr"]
     statement = driver.connections[-1].executed[0][0]
-    assert "UPPER(t.OWNER) IN ('HR', 'SALES')" in statement
+    assert "t.OWNER IN ('HR', 'SALES')" in statement
+    assert "UPPER(" not in statement
     assert "CURRENT_SCHEMA" not in statement
+
+
+def test_schema_allowlist_matches_owners_exactly(driver: SimpleNamespace) -> None:
+    # HR and the quoted schema "hr" are different schemas. Each name selects
+    # the schema spelled that way, and only that one.
+    database = OracleDatabase(_CONNECTION_STRING, schemas=["HR"])
+    driver.results.append((["USERNAME"], [("HR",)]))
+    database.get_pks()
+    assert "c.OWNER IN ('HR')" in driver.connections[-1].executed[0][0]
+
+    database = OracleDatabase(_CONNECTION_STRING, schemas=["hr"])
+    driver.results.append((["USERNAME"], [("HR",), ("hr",)]))
+    database.get_pks()
+    assert "c.OWNER IN ('hr')" in driver.connections[-1].executed[0][0]
+
+
+def test_schema_allowlist_is_resolved_once(driver: SimpleNamespace) -> None:
+    database = OracleDatabase(_CONNECTION_STRING, schemas=["hr"])
+    driver.results.append((["USERNAME"], [("HR",)]))
+
+    database.get_fks()
+    database.get_pks()
+
+    lookups = [
+        connection
+        for connection in driver.connections
+        if connection.executed and "ALL_USERS" in connection.executed[0][0]
+    ]
+    assert len(lookups) == 1
+    assert "c.OWNER IN ('HR')" in driver.connections[-1].executed[0][0]
 
 
 def test_introspection_defaults_to_the_connecting_users_schema(
