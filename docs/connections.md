@@ -65,6 +65,10 @@ name** (not a SID), and it is the connection's database name. The connector
 uses `python-oracledb` in thin mode, so no Oracle Instant Client is needed;
 Oracle Database 12.1 or later is required.
 
+Thin mode needs the account to have an 11g or 12c password verifier. An
+account that only has the 10g one is refused with `DPY-3015`; resetting its
+password on a database that allows the newer verifiers fixes that.
+
 Connections use plain TCP unless TLS is asked for. Append `?protocol=tcps` to
 the connection string (or set `protocol` to `tcps` on a connection created
 through the API) to connect over TLS. The server's certificate is then checked
