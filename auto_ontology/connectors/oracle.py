@@ -256,8 +256,10 @@ class OracleDatabase(SQLDatabase):
     def get_tables(self) -> pd.DataFrame:
         # ALL_TABLES also lists the container table behind each materialized
         # view, under the view's own name; those rows are reported once, as the
-        # materialized view. Nested-table storage, index-organized overflow
-        # segments and the recycle bin are storage details, not relations.
+        # materialized view. Nested-table storage and the recycle bin are storage
+        # details, not relations. An index-organized table is a relation
+        # (IOT_TYPE 'IOT'); its overflow and mapping segments (IOT_OVERFLOW,
+        # IOT_MAPPING) are not.
         frame = self.execute(
             f"""
             SELECT
@@ -269,7 +271,7 @@ class OracleDatabase(SQLDatabase):
               AND t.NESTED = 'NO'
               AND t.SECONDARY = 'N'
               AND t.DROPPED = 'NO'
-              AND t.IOT_TYPE IS NULL
+              AND (t.IOT_TYPE IS NULL OR t.IOT_TYPE = 'IOT')
               AND NOT EXISTS (
                   SELECT 1 FROM ALL_MVIEWS m
                   WHERE m.OWNER = t.OWNER AND m.MVIEW_NAME = t.TABLE_NAME

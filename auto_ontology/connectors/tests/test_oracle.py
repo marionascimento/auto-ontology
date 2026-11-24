@@ -312,6 +312,24 @@ def test_timeout_code_without_a_cap_is_not_a_statement_timeout(
         database.execute("SELECT 1 FROM DUAL")
 
 
+def test_get_tables_keeps_index_organized_tables(driver: SimpleNamespace) -> None:
+    # ALL_TABLES marks an index-organized table 'IOT' and its internal
+    # segments 'IOT_OVERFLOW' / 'IOT_MAPPING'; only the segments are left out.
+    database = OracleDatabase(_CONNECTION_STRING)
+    driver.results.append(
+        (
+            ["table_schema", "table_name", "table_type"],
+            [("HR", "COUNTRIES", "BASE TABLE")],
+        )
+    )
+
+    tables = database.get_tables()
+
+    assert tables.table_name.tolist() == ["COUNTRIES"]
+    statement = driver.connections[-1].executed[0][0]
+    assert "(t.IOT_TYPE IS NULL OR t.IOT_TYPE = 'IOT')" in statement
+
+
 def test_get_columns_returns_boolean_nullability(driver: SimpleNamespace) -> None:
     database = OracleDatabase(_CONNECTION_STRING)
     driver.results.append(
