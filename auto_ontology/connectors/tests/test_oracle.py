@@ -503,5 +503,8 @@ def test_oracle_dialect_rules_replace_limit() -> None:
     assert rules == format_dialect_rules("oracle")
     assert "FETCH FIRST n ROWS ONLY" in rules
     assert "FROM DUAL" in rules
+    # 23ai has a native BOOLEAN; the rule must not forbid TRUE / FALSE on it.
+    assert "no BOOLEAN" not in rules
+    assert "Only a column whose type is BOOLEAN takes TRUE / FALSE" in rules
     for dialect in ("sqlite", "postgres", "snowflake", "mysql", None):
         assert "Oracle-specific" not in format_dialect_rules(dialect)
