@@ -81,8 +81,15 @@ def build_connection_string(connection: Mapping[str, Any]) -> str:
         # connection, and what a pluggable database is addressed by.
         service_name = _require(connection, "database")
         port = str(connection.get("port") or "").strip() or DEFAULT_ORACLE_PORT
+        # ``tcps`` asks for TLS with a verified server certificate; plain TCP
+        # is the driver's default and needs no parameter.
+        protocol = str(connection.get("protocol") or "").strip().lower()
+        if protocol not in ("", "tcp", "tcps"):
+            raise ValueError("Oracle connection protocol must be 'tcp' or 'tcps'")
+        query = "?protocol=tcps" if protocol == "tcps" else ""
         return (
-            f"oracle://{_enc(user)}:{_enc(password)}@{host}:{port}/{_enc(service_name)}"
+            f"oracle://{_enc(user)}:{_enc(password)}@{host}:{port}"
+            f"/{_enc(service_name)}{query}"
         )
 
     if conn_type == "snowflake":

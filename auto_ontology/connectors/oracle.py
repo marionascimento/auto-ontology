@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any, Optional
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import oracledb
 import pandas as pd
@@ -30,6 +30,9 @@ from auto_ontology.connectors.base import SQLDatabase, StatementTimeout
 logger = logging.getLogger(__name__)
 
 DEFAULT_PORT = 1521
+
+_PROTOCOLS = frozenset({"tcp", "tcps"})
+_QUERY_PARAMETERS = frozenset({"protocol"})
 
 # The driver giving up on a round trip at ``call_timeout``: DPY-4024 in thin
 # mode, ORA-03156 (and the older ORA-03136) in thick mode.
@@ -61,6 +64,12 @@ def _parse_connection_string(connection_string: str) -> dict[str, Any]:
 
     The path is the **service name**, not a SID: it is what a pluggable
     database is addressed by, and the only form Oracle Cloud accepts.
+
+    ``?protocol=tcps`` asks for TLS. The driver then checks the server's
+    certificate against the system trust store and its name against the host,
+    and fails if the listener does not speak TLS; it does not fall back to
+    plain TCP. Any other query parameter is an error, not ignored, so a
+    mistyped option cannot pass for one that took effect.
     """
     parsed = urlparse(connection_string)
     if parsed.scheme.split("+", 1)[0].lower() != "oracle":
@@ -71,13 +80,29 @@ def _parse_connection_string(connection_string: str) -> dict[str, Any]:
     if not service_name:
         raise ValueError("Oracle connection string is missing a service name")
 
-    return {
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    unknown = sorted(set(query) - _QUERY_PARAMETERS)
+    if unknown:
+        raise ValueError(
+            f"Unsupported Oracle connection string parameter(s): {', '.join(unknown)}"
+        )
+    protocol = query.get("protocol", ["tcp"])[-1].strip().lower()
+    if protocol not in _PROTOCOLS:
+        raise ValueError("Oracle connection string protocol must be tcp or tcps")
+
+    kwargs: dict[str, Any] = {
         "host": parsed.hostname,
         "port": parsed.port or DEFAULT_PORT,
         "user": unquote(parsed.username or ""),
         "password": unquote(parsed.password or ""),
         "service_name": service_name,
     }
+    if protocol == "tcps":
+        kwargs["protocol"] = "tcps"
+        # The driver's default, stated so that a TLS connection here always
+        # means a verified server.
+        kwargs["ssl_server_dn_match"] = True
+    return kwargs
 
 
 def _quoted_literal(value: str) -> str:
@@ -112,7 +137,8 @@ class OracleDatabase(SQLDatabase):
     Parameters
     ----------
     connection_string:
-        ``oracle://user:password@host:1521/service_name``
+        ``oracle://user:password@host:1521/service_name``, with
+        ``?protocol=tcps`` for TLS.
     schemas:
         Optional ingestion allowlist. Empty or ``None`` means only the schema
         of the connecting user -- an Oracle account can usually *see* far more

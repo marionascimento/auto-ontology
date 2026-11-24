@@ -65,6 +65,13 @@ name** (not a SID), and it is the connection's database name. The connector
 uses `python-oracledb` in thin mode, so no Oracle Instant Client is needed;
 Oracle Database 12.1 or later is required.
 
+Connections use plain TCP unless TLS is asked for. Append `?protocol=tcps` to
+the connection string (or set `protocol` to `tcps` on a connection created
+through the API) to connect over TLS. The server's certificate is then checked
+against the system trust store and its name against the host, and the
+connection fails if the listener does not speak TLS; it never falls back to
+plain TCP. Wallets and mutual TLS are not supported.
+
 Without a schema allowlist only the connecting user's own schema is ingested.
 Pick other schemas in the UI to ingest them instead; the account needs `SELECT`
 on their tables, and reads metadata from the `ALL_*` dictionary views, so no

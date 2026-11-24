@@ -111,6 +111,40 @@ def test_parse_connection_string() -> None:
     }
 
 
+def test_parse_connection_string_uses_plain_tcp_by_default() -> None:
+    for connection_string in ("oracle://u:p@db/S", "oracle://u:p@db/S?protocol=tcp"):
+        kwargs = _parse_connection_string(connection_string)
+        assert "protocol" not in kwargs
+        assert "ssl_server_dn_match" not in kwargs
+
+
+def test_parse_connection_string_selects_verified_tls() -> None:
+    kwargs = _parse_connection_string("oracle://u:p@db:2484/S?protocol=TCPS")
+
+    assert kwargs["protocol"] == "tcps"
+    assert kwargs["ssl_server_dn_match"] is True
+    assert kwargs["service_name"] == "S"
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["protocol=ssl", "protocol=", "ssl=true", "protocol=tcps&wallet_location=/w"],
+)
+def test_parse_connection_string_rejects_unknown_options(query: str) -> None:
+    # A TLS request that is not understood must fail, never connect in clear.
+    with pytest.raises(ValueError) as raised:
+        _parse_connection_string(f"oracle://user:hunter2@db/S?{query}")
+
+    assert "hunter2" not in str(raised.value)
+
+
+def test_tls_request_reaches_the_driver(driver: SimpleNamespace) -> None:
+    OracleDatabase(_CONNECTION_STRING + "?protocol=tcps")
+
+    assert driver.connections[-1].connect_kwargs["protocol"] == "tcps"
+    assert driver.connections[-1].connect_kwargs["ssl_server_dn_match"] is True
+
+
 def test_parse_connection_string_defaults_the_port() -> None:
     assert _parse_connection_string("oracle://u:p@db/XEPDB1")["port"] == 1521
 
@@ -167,6 +201,25 @@ def test_build_connection_string_defaults_the_port() -> None:
     )
 
     assert connection_string == "oracle://scott:tiger@db.example.com:1521/ORCLPDB1"
+
+
+def test_build_connection_string_with_tls() -> None:
+    connection = {
+        "type": "oracle",
+        "host": "db.example.com",
+        "port": "2484",
+        "user": "scott",
+        "password": "tiger",
+        "database": "ORCLPDB1",
+    }
+
+    assert (
+        build_connection_string({**connection, "protocol": "TCPS"})
+        == "oracle://scott:tiger@db.example.com:2484/ORCLPDB1?protocol=tcps"
+    )
+    assert "?" not in build_connection_string({**connection, "protocol": "tcp"})
+    with pytest.raises(ValueError):
+        build_connection_string({**connection, "protocol": "ssl"})
 
 
 def test_registry_creates_oracle_connector(driver: SimpleNamespace) -> None:
